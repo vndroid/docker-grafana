@@ -1,4 +1,4 @@
-FROM golang:1.27-alpine3.23 AS go-builder
+FROM golang:1.27-alpine3.24 AS go-builder
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -22,7 +22,7 @@ RUN set -eux \
     && find /root -maxdepth 1 -type d -name ".*" ! -name "." ! -name ".." -exec rm -rf {} + \
     && rm -rf /go/pkg
 
-FROM node:24-alpine3.23 AS js-builder
+FROM node:24-alpine3.24 AS js-builder
 
 ARG JS_YARN_BUILD_FLAG=build
 ARG JS_YARN_INSTALL_FLAG=--immutable
@@ -67,7 +67,7 @@ RUN set -eux \
     && yarn ${JS_YARN_BUILD_FLAG} \
     && find /root -maxdepth 1 -type d -name ".*" ! -name "." ! -name ".." -exec rm -rf {} +
 
-FROM alpine:3.23
+FROM alpine:3.24
 
 LABEL maintainer="Grafana Labs <hello@grafana.com>"
 LABEL org.opencontainers.image.source="https://github.com/grafana/grafana"
