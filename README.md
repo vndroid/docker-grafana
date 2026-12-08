@@ -8,7 +8,7 @@
 
 ## 最新标签
 
-- [13.3.2-alpine3.24](https://github.com/users/vndroid/packages/container/grafana/810060371?tag=13.3.2-alpine3.24)
+- [13.4.0-alpine3.24](https://github.com/users/vndroid/packages/container/grafana/810060371?tag=13.4.0-alpine3.24)
 
 ## 历史标签
 
