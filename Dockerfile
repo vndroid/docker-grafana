@@ -26,6 +26,7 @@ FROM node:26-alpine3.24 AS js-builder
 
 ARG JS_PNPM_BUILD_FLAG=build
 ARG JS_PNPM_INSTALL_FLAG=--frozen-lockfile
+ARG NO_SOURCEMAP=1
 
 ENV NODE_ENV="production"
 ENV NODE_OPTIONS="--max_old_space_size=8000"
@@ -64,7 +65,7 @@ COPY --from=go-builder /tmp/grafana/scripts scripts
 COPY --from=go-builder /tmp/grafana/emails emails
 
 RUN set -eux \
-    && FRONTEND_BUILD_SCRIPT="${JS_PNPM_BUILD_FLAG}" make build-js \
+    && NO_SOURCEMAP="${NO_SOURCEMAP}" FRONTEND_BUILD_SCRIPT="${JS_PNPM_BUILD_FLAG}" make build-js \
     && find /root -maxdepth 1 -type d -name ".*" ! -name "." ! -name ".." -exec rm -rf {} +
 
 FROM alpine:3.24
