@@ -18,14 +18,14 @@ RUN set -eux \
     && COMMIT_SHA=$(git rev-parse HEAD) \
     && BUILD_BRANCH=$(git rev-parse --abbrev-ref HEAD) \
     && GOOS=$TARGETOS GOARCH=$TARGETARCH make build-go GO_BUILD_TAGS=${GO_BUILD_TAGS} WIRE_TAGS=${WIRE_TAGS} \
-    && strip $(scanelf --nobanner -E ET_DYN -E ET_EXEC /tmp/grafana/bin/${TARGETOS}/${TARGETARCH}/grafana* | awk '{print $2}') \
+    && strip "bin/${TARGETOS}/${TARGETARCH}/grafana" \
     && find /root -maxdepth 1 -type d -name ".*" ! -name "." ! -name ".." -exec rm -rf {} + \
     && rm -rf /go/pkg
 
-FROM node:24-alpine3.24 AS js-builder
+FROM node:26-alpine3.24 AS js-builder
 
-ARG JS_YARN_BUILD_FLAG=build
-ARG JS_YARN_INSTALL_FLAG=--immutable
+ARG JS_PNPM_BUILD_FLAG=build
+ARG JS_PNPM_INSTALL_FLAG=--frozen-lockfile
 
 ENV NODE_ENV="production"
 ENV NODE_OPTIONS="--max_old_space_size=8000"
@@ -33,15 +33,17 @@ ENV NODE_OPTIONS="--max_old_space_size=8000"
 WORKDIR /tmp/grafana
 
 RUN set -eux \
-    && apk add --no-cache make build-base git \
+    && apk add --no-cache bash make build-base git \
     && apk add --no-cache python3 py3-pip py3-setuptools py3-wheel
 
 COPY --from=go-builder /tmp/grafana/package.json ./
 COPY --from=go-builder /tmp/grafana/project.json ./
 COPY --from=go-builder /tmp/grafana/nx.json ./
-COPY --from=go-builder /tmp/grafana/yarn.lock ./
-COPY --from=go-builder /tmp/grafana/.yarnrc.yml ./
-COPY --from=go-builder /tmp/grafana/.yarn .yarn
+COPY --from=go-builder /tmp/grafana/pnpm-lock.yaml ./
+COPY --from=go-builder /tmp/grafana/pnpm-workspace.yaml ./
+COPY --from=go-builder /tmp/grafana/Makefile ./
+COPY --from=go-builder /tmp/grafana/.citools/Variables.mk .citools/Variables.mk
+COPY --from=go-builder /tmp/grafana/patches patches
 COPY --from=go-builder /tmp/grafana/packages packages
 COPY --from=go-builder /tmp/grafana/e2e-playwright e2e-playwright
 COPY --from=go-builder /tmp/grafana/public public
@@ -49,11 +51,9 @@ COPY --from=go-builder /tmp/grafana/LICENSE ./
 COPY --from=go-builder /tmp/grafana/conf/defaults.ini ./conf/defaults.ini
 
 RUN set -eux \
-    && if [ "$JS_YARN_INSTALL_FLAG" = "" ]; then \
-        yarn install; \
-    else \
-        yarn install --immutable; \
-    fi
+    && PNPM_VERSION=$(node -p "require('./package.json').packageManager.split('@')[1].split('+')[0]") \
+    && npm install -g "pnpm@${PNPM_VERSION}" \
+    && pnpm install ${JS_PNPM_INSTALL_FLAG}
 
 COPY --from=go-builder /tmp/grafana/tsconfig.json ./
 COPY --from=go-builder /tmp/grafana/eslint.config.js ./
@@ -64,7 +64,7 @@ COPY --from=go-builder /tmp/grafana/scripts scripts
 COPY --from=go-builder /tmp/grafana/emails emails
 
 RUN set -eux \
-    && yarn ${JS_YARN_BUILD_FLAG} \
+    && FRONTEND_BUILD_SCRIPT="${JS_PNPM_BUILD_FLAG}" make build-js \
     && find /root -maxdepth 1 -type d -name ".*" ! -name "." ! -name ".." -exec rm -rf {} +
 
 FROM alpine:3.24
@@ -74,6 +74,7 @@ LABEL org.opencontainers.image.source="https://github.com/grafana/grafana"
 
 ARG GF_UID="472"
 ARG GF_GID="0"
+ARG TARGETOS
 ARG TARGETARCH
 
 ENV PATH="/usr/share/grafana/bin:$PATH" \
@@ -138,9 +139,9 @@ RUN if [ ! $(getent group "$GF_GID") ]; then \
     chown -R "grafana:$GF_GID_NAME" "$GF_PATHS_DATA" "$GF_PATHS_HOME/.aws" "$GF_PATHS_LOGS" "$GF_PATHS_PLUGINS" "$GF_PATHS_PROVISIONING" "$GF_PATHS_HOME/data/plugins-bundled" && \
     chmod -R 777 "$GF_PATHS_DATA" "$GF_PATHS_HOME/.aws" "$GF_PATHS_LOGS" "$GF_PATHS_PLUGINS" "$GF_PATHS_PROVISIONING" "$GF_PATHS_HOME/data/plugins-bundled"
 
-COPY --from=go-builder /tmp/grafana/bin/linux/*/grafana /tmp/grafana/bin/linux/*/grafana-cli /tmp/grafana/bin/linux/*/grafana-server ./bin/
+COPY --from=go-builder /tmp/grafana/bin/${TARGETOS}/${TARGETARCH}/grafana ./bin/
 COPY --from=go-builder /tmp/grafana/packaging/docker/run.sh /usr/local/bin/
-COPY --from=js-builder /tmp/grafana/public ./public
+COPY --from=js-builder /tmp/grafana/dist/frontend ./public
 COPY --chown=root:root --chmod=755 docker-entrypoint.sh /usr/local/bin/
 
 RUN grafana server -v | sed -e 's/Version //' > /.grafana-version
